@@ -10,7 +10,7 @@ The entry is compared across three files, because `ard-entry` is an unwrap:
 ard.cddl names only `ard-entry-local` and pulls the rest in from `CatalogEntry` in
 ai-catalog.cddl, so the entry's CDDL member set is the union of the two. Where the
 union and the JSON Schema disagree, the difference is declared in ENTRY_EXCEPTIONS
-below, and test_entry asserts the differences are exactly those: a fourth one fails
+below, and test_entry asserts the differences are exactly those: a third one fails
 here rather than passing unnoticed.
 """
 
@@ -37,8 +37,9 @@ MEMBER = re.compile(r'^(\?\s*)?"?([@\w]+)"?\s*(?:\^\s*)?(?::|=>)\s*(.*?),?$')
 #    therefore no longer carries the pattern. Whether ARD keeps it is ards-project/
 #    ard-spec issue 112, open. The pattern itself is still tested, against the JSON
 #    Schema and the conformance tool, in test_urn_identifiers.py.
-# E2 displayName: ArdEntry.required lists displayName; CatalogEntry has it optional.
-#    Relaxing ARD's MUST is its own open proposal.
+# E2 is closed. It recorded ArdEntry.required listing displayName where CatalogEntry
+#    has it optional; ARD's requirement is SHOULD (§4.2) and ArdEntry.required no
+#    longer lists it, so the two sides agree and there is nothing left to declare.
 # E3 digest, extensions: named by CatalogEntry and so reachable through the unwrap,
 #    not enumerated by ard-entry.schema.json. EntryFields sets
 #    additionalProperties: true, so the JSON Schema admits them as unconstrained
@@ -54,7 +55,6 @@ MEMBER = re.compile(r'^(\?\s*)?"?([@\w]+)"?\s*(?:\^\s*)?(?::|=>)\s*(.*?),?$')
 #    module compares entry members and not the shapes beneath them.
 ENTRY_EXCEPTIONS = {
     "identifier_type": ("E1", "text"),
-    "display_name_required": ("E2", {"schema": True, "cddl": False}),
     "catalog_only_members": ("E3", ["digest", "extensions"]),
 }
 
@@ -163,11 +163,7 @@ class SchemaConsistencyTests(unittest.TestCase):
         )
         shared = set(schema) & set(cddl)
         differ = {name: {"schema": schema[name], "cddl": cddl[name]} for name in shared if schema[name] != cddl[name]}
-        self.assertEqual(
-            differ,
-            {"displayName": ENTRY_EXCEPTIONS["display_name_required"][1]},
-            "required members differ somewhere other than E2",
-        )
+        self.assertEqual(differ, {}, "the two sides disagree about which members are required")
 
     def test_entry_identifier_disagreement_is_still_e1(self):
         # The JSON Schema pins the urn:air pattern and the CDDL cannot, so this asserts

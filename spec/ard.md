@@ -100,9 +100,16 @@ The default namespace supplies definitions for the terms below; ARD determines w
 | Term | Requirement | Notes |
 | :--- | :--- | :--- |
 | identifier | MUST | Globally unique discovery handle. Domain-anchored URN in AI Catalog's grammar, `urn:air:<publisher>:<name>[:<kind>]`, where `<name>` has publisher-defined structure and `<kind>` is optional; see Appendix C. The JSON-LD `@id` MAY mirror it. |
-| displayName | MUST | Human-readable name. |
 | type | MUST | Artifact type as an IANA Media Type (§3.3). |
 | url _or_ data | MUST (exactly one) | Value-or-reference (§4.3). |
+
+`displayName` is SHOULD, not MUST, so that one document can satisfy this specification and AI Catalog at once. AI Catalog makes `displayName` an OPTIONAL member of a [Catalog Entry](https://github.com/Agent-Card/ai-catalog/blob/main/specification/ai-catalog.md#catalog-entry), and a publisher serving a single document as both an AI Catalog catalog and an ARD manifest was rejected by `ard-entry.schema.json` (§D.1) for omitting a member the other specification lets it omit.
+
+| Term | Requirement | Notes |
+| :--- | :--- | :--- |
+| displayName | SHOULD | Human-readable name for the entry. Set it whenever the entry is the only place a human-readable name for the resource can be found, which is the case for an artifact that embeds no canonical name of its own, as a dataset, a model blob or a skill bundle doesn't. A present `displayName` is authoritative for display and a consumer SHOULD render it as given, even where it differs from a name the referenced artifact carries. The conformance tester flags an absent `displayName` as informational on a type whose artifact embeds a name of its own and as a warning on any other type (§D.2). |
+
+A consumer resolves an entry's display name in this order: (1) the entry's `displayName`, when present; (2) the referenced artifact's own canonical name, when it is available in the entry's inline `data` or in an artifact the consumer has already fetched or cached; (3) the `<name>` component of the entry's `identifier` URN, verbatim (Appendix C). A consumer SHOULD avoid fetching an artifact automatically for the sole purpose of naming it while rendering a list of entries, and a registry SHOULD resolve the name once at ingestion, alongside the other metadata it derives, and cache the result; a fetch a user or application explicitly asks for is not a fetch on the rendering path. This order is ARD's requirement on an ARD consumer, and it is the order AI Catalog gives for presenting a catalog listing in [Resolving an Artifact's Display Name](https://github.com/Agent-Card/ai-catalog/blob/main/specification/ai-catalog.md#resolving-an-artifacts-display-name), so a consumer rendering a listing implements one order for both.
 
 An ARD entry SHOULD additionally carry `representativeQueries`, and `capabilities` is recommended where it applies; these are the discovery signals, so they are described in full here rather than by reference.
 
@@ -609,6 +616,7 @@ npx ajv-cli validate -s spec/schemas/ard-entry.schema.json -d path/to/entry.json
 Beyond structural validity, conformance checks the following:
 
 * `representativeQueries` is present and contains 2–5 examples (§4.2) — **warning**, not error: an entry that omits it or supplies a different count still validates structurally, but is flagged, since it will not be found by search.
+* `displayName` is present (§4.2). An entry that omits it is conformant, so the absence is **informational** on a type whose artifact embeds a canonical name of its own, where step 2 of §4.2's resolution order can supply one, and a **warning** on any other type, where a consumer has nothing but step 3, the identifier's name component.
 * Every element of `trustManifests` MUST carry `contributor` (§4.5.1), an **error** when one omits it: a manifest that omits it attributes its claims to nobody.
 * The element whose `contributor` denotes the URN publisher domain is the entry's publisher manifest, as defined in §4.5.1 (the trust domain is the publisher domain itself, compared as lowercase A-labels; a subdomain does not align). Conformance names the contributor that denotes that domain, and reports an entry carrying no publisher manifest as **informational**, not an error: a conformance check runs no cryptographic verification, which §4.5.2 defers to the framework each manifest declares, and §4.5.1 requires a third-party manifest's claims to be treated as unverified rather than the entry treated as squatted. Whether to admit an entry whose publisher claim is unverified is the registry's decision under §4.5.2.
 * A singular `trustManifest` is a **warning**, not an error: the term is `trustManifests` (§4.5), and an entry carrying the old member stays structurally valid (§D.1) but is not verified.

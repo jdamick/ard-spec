@@ -281,6 +281,22 @@ STANDARD_PARAMETERS_BY_BASE = {
 DEPRECATED_MEDIA_TYPES = {
     "application/mcp-server+json": "application/mcp-server-card+json",
 }
+# Types whose artifact embeds its own human-readable name, so step 2 of ARD's
+# resolution order (§4.2) can name an entry that omits displayName. For any other
+# type a consumer falls through to step 3, the name component of the identifier,
+# so an absent displayName there is more likely to leave the resource with no
+# human-readable name at all. The split is ARD's own severity heuristic; an entry
+# without displayName is conformant either way.
+SELF_DESCRIBING_MEDIA_TYPES = frozenset(
+    {
+        "application/ai-catalog+json",
+        "application/agent-card+json",
+        "application/a2a-agent-card+json",
+        "application/mcp-server-card+json",
+        "application/agent-skills+json",
+        "application/ai-registry+json",
+    }
+)
 
 # Colors for beautiful CLI output
 COLOR_RESET = "\033[0m"
@@ -533,7 +549,18 @@ class ConformanceTester:
 
             disp_name = entry.get("displayName")
             if not disp_name:
-                self.add_error(f"[{label}] Missing required 'displayName'.")
+                entry_type = entry.get("type")
+                base_type = entry_type.split(";")[0].strip() if isinstance(entry_type, str) else None
+                if base_type in SELF_DESCRIBING_MEDIA_TYPES:
+                    self.add_info(
+                        f"[{label}] No 'displayName'. The artifact embeds a name of its own, so a "
+                        "consumer that has the artifact resolves one per §4.2 step 2."
+                    )
+                else:
+                    self.add_warning(
+                        f"[{label}] No 'displayName', and '{base_type or entry_type}' embeds no name of "
+                        "its own. A consumer falls back to the identifier's name component (§4.2 step 3)."
+                    )
 
             media_type = entry.get("type")
             if not media_type:

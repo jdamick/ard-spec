@@ -28,7 +28,7 @@
         },
         "displayName": {
           "type": "string",
-          "description": "Human-readable name."
+          "description": "Human-readable name for the entry. SHOULD be set whenever the entry is the only place a human-readable name for the resource can be found, which is the case for an artifact that embeds no canonical name of its own. A present value is authoritative for display. Consumers resolve a name in the order given in §4.2."
         },
         "type": {
           "type": "string",
@@ -93,7 +93,7 @@
     "ArdEntry": {
       "description": "A complete ARD entry, as published. Requires the discovery-critical terms and exactly one of url/data.",
       "allOf": [{ "$ref": "#/$defs/EntryFields" }],
-      "required": ["identifier", "displayName", "type"],
+      "required": ["identifier", "type"],
       "oneOf": [
         {
           "required": ["url"],
