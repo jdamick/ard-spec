@@ -182,6 +182,17 @@ result-entry-fields = (
   ard-entry-descriptive
 )
 
+; AI Catalog compatibility, non-normative. spec/schemas/ai-catalog.cddl is AI
+; Catalog's own CDDL, copied unchanged at commit 19208af with its attribution
+; header, and RFC 8610 has no import, so the two files are validated together.
+; This rule binds no ARD payload: it names the shape a publisher validates an
+; entry against when it wants that entry usable as an AI Catalog Catalog Entry
+; without a second fetch. ARD's own ard-entry stays authoritative for an ARD
+; entry, and it is deliberately not written as ~CatalogEntry: ARD pins
+; identifier to urn-air and requires displayName, and an unwrap cannot be
+; overridden member by member, so doing that would silently drop both.
+catalog-entry-compatible = { ~CatalogEntry }
+
 registry-referral = {
   identifier: tstr,
   displayName: tstr,
