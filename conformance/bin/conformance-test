@@ -24,6 +24,198 @@ URN_REGEX = re.compile(
     r"^urn:air:(?P<publisher>[a-zA-Z0-9.-]+):(?P<name>" + URN_COMPONENT + r")(?::(?P<kind>" + URN_COMPONENT + r"))?$"
 )
 
+
+def _a_label(domain):
+    """A domain name as lowercase ASCII A-labels, the form §4.5.1 compares in.
+
+    An all-ASCII name is only lowercased. A U-label is converted with the IDNA
+    codec; a name the codec rejects is lowercased instead, which cannot then
+    equal the A-label form of a different name.
+    """
+    domain = domain.strip(".")
+    if not domain:
+        return ""
+    try:
+        return domain.encode("idna").decode("ascii").lower()
+    except (UnicodeError, UnicodeDecodeError):
+        return domain.lower()
+
+
+def _denotes_domain(contributor, domain):
+    """Whether a manifest's contributor URI denotes the URN <publisher> domain.
+
+    §4.5.1 defines alignment as the same domain, compared as lowercase ASCII
+    A-labels, and a subdomain does not align. This reads the authority of an
+    absolute URI, the method-specific identifier of a did:web, and the host of a
+    SPIFFE ID, and compares that host to the publisher domain in that form.
+    Nothing here fails an entry: a contributor that does not align is a
+    third-party manifest, and §4.5.1 forbids rejecting an entry whose manifests
+    are all third-party.
+    """
+    if not contributor or not domain:
+        return False
+    rest = contributor.split(":", 1)[1] if ":" in contributor else contributor
+    if contributor.lower().startswith("did:web:"):
+        host = contributor[len("did:web:"):].split("/")[0].split(":")[0]
+    else:
+        host = rest.lstrip("/").split("/")[0].split("?")[0].split("#")[0].split("@")[-1].split(":")[0]
+    host = _a_label(host)
+    return bool(host) and host == _a_label(domain)
+
+
+# --- §5.3.1 filter keys: the ARD Filter Path Profile of RFC 9535 ---
+#
+# This validates a filter key. It does not evaluate one against an entry: that
+# needs an RFC 9535 implementation, and this tool depends on nothing outside the
+# standard library. A key inside the profile is built from the root identifier
+# and child segments only, each carrying exactly one name or wildcard selector.
+
+DERIVED_FILTER_KEYS = ("publisher",)
+# RFC 9535 §2.5.1.1 member-name-shorthand, as Python character classes.
+_NAME_FIRST = "A-Za-z_\u0080-\ud7ff\ue000-\U0010ffff"
+SHORTHAND_REGEX = re.compile("[" + _NAME_FIRST + "][" + _NAME_FIRST + "0-9]*")
+QUOTED_REGEX = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
+INDEX_REGEX = re.compile(r"-?\d+$")
+
+
+def classify_filter_key(key):
+    """Classify a §5.3.1 filter key as (kind, detail).
+
+    kind is 'term' (a term name, IRI-resolved), 'derived' (a reserved name a
+    registry computes), 'dot-path' (the deprecated form), 'profile' (a path key
+    inside the ARD Filter Path Profile), 'outside' (a path key using a construct
+    the profile leaves optional) or 'invalid' (not a JSONPath query).
+    """
+    if not isinstance(key, str) or not key:
+        return "invalid", "a filter key is a non-empty string"
+    if not key.startswith("$"):
+        if key in DERIVED_FILTER_KEYS:
+            return "derived", "a registry computes this key rather than reading it from the entry"
+        if "." in key:
+            return "dot-path", (
+                "deprecated (§5.3.1): evaluated as the path key '$." + key + "' with a wildcard "
+                "selector inserted after each segment that selects an array"
+            )
+        return "term", "resolved to an IRI through the query's effective context"
+    rest = key[1:]
+    segments = 0
+    outside = []
+    while rest:
+        if rest.startswith(".."):
+            outside.append("a descendant segment")
+            rest = rest[2:]
+            if rest.startswith("["):
+                rest, problem = _read_bracketed_selection(rest, outside)
+            elif rest.startswith("*"):
+                rest, problem = rest[1:], None
+            else:
+                match = SHORTHAND_REGEX.match(rest)
+                if not match:
+                    return "invalid", "'..' is not a segment on its own (RFC 9535 Section 2.5.2.1)"
+                rest, problem = rest[match.end():], None
+        elif rest.startswith("."):
+            rest = rest[1:]
+            if rest.startswith("*"):
+                rest, problem = rest[1:], None
+            else:
+                match = SHORTHAND_REGEX.match(rest)
+                if not match:
+                    return "invalid", (
+                        "a '.' is followed by a wildcard selector or a member-name-shorthand "
+                        "(RFC 9535 Section 2.5.1.1); a prefixed term is written '$[\\'okf:taxonomy\\']'"
+                    )
+                rest, problem = rest[match.end():], None
+        elif rest.startswith("["):
+            rest, problem = _read_bracketed_selection(rest, outside)
+        else:
+            return "invalid", "unexpected %r where a segment was expected" % rest[0]
+        if problem:
+            return "invalid", problem
+        segments += 1
+    if segments == 0:
+        return "invalid", "a path key carries at least one segment; the bare root identifier is not a filter key"
+    if outside:
+        return "outside", (
+            ", ".join(sorted(set(outside))) + " is outside the ARD Filter Path Profile, "
+            "so a registry MAY reject this key with a 400 (§5.3.1)"
+        )
+    return "profile", "%d child segment(s), name and wildcard selectors only" % segments
+
+
+def _read_bracketed_selection(rest, outside):
+    """Consume one bracketed selection. Returns (remainder, problem_or_None)."""
+    position = 0
+    depth = 0
+    while position < len(rest):
+        char = rest[position]
+        if char in "'\"":
+            match = QUOTED_REGEX.match(rest, position)
+            if not match:
+                return rest, "unterminated string literal in a bracketed selection"
+            position = match.end()
+            continue
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+            if depth == 0:
+                return rest[position + 1:], _classify_selectors(rest[1:position], outside)
+        position += 1
+    return rest, "unterminated bracketed selection"
+
+
+def _classify_selectors(inner, outside):
+    """Classify the selectors of one bracketed selection. Returns a problem or None."""
+    selectors = _split_selectors(inner)
+    if len(selectors) > 1:
+        outside.append("a segment carrying more than one selector")
+    for selector in selectors:
+        selector = selector.strip()
+        if not selector:
+            return "a bracketed selection carries at least one selector (RFC 9535 Section 2.5.1.1)"
+        if selector == "*":
+            continue
+        if QUOTED_REGEX.fullmatch(selector):
+            continue
+        if INDEX_REGEX.match(selector):
+            outside.append("an index selector")
+            continue
+        if selector.startswith("?"):
+            outside.append("a filter selector")
+            continue
+        if ":" in selector:
+            outside.append("an array slice selector")
+            continue
+        return "%r is not a selector RFC 9535 defines (Section 2.3)" % selector
+    return None
+
+
+def _split_selectors(inner):
+    """Split a bracketed selection on its top-level commas."""
+    selectors = []
+    start = 0
+    position = 0
+    depth = 0
+    while position < len(inner):
+        char = inner[position]
+        if char in "'\"":
+            match = QUOTED_REGEX.match(inner, position)
+            if not match:
+                return [inner]
+            position = match.end()
+            continue
+        if char in "[(":
+            depth += 1
+        elif char in "])":
+            depth -= 1
+        elif char == "," and depth == 0:
+            selectors.append(inner[start:position])
+            start = position + 1
+        position += 1
+    selectors.append(inner[start:])
+    return selectors
+
+
 # RFC 6838 restricted-name for type/subtype plus RFC 9110 parameters.
 RESTRICTED_NAME = r"[0-9A-Za-z][0-9A-Za-z!#$&^_.+\-]{0,126}"
 TOKEN = r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"
@@ -323,6 +515,7 @@ class ConformanceTester:
             print(f"\n  {COLOR_BOLD}Entry: {label}{COLOR_RESET}")
 
             # Required properties
+            match = None  # the entry's parsed URN, read again by the trust checks below
             ident = entry.get("identifier")
             if not ident:
                 self.add_error(f"[{label}] Missing required 'identifier'.")
@@ -378,15 +571,50 @@ class ConformanceTester:
                         if not isinstance(q, str):
                             self.add_error(f"[{label}] Query '{q}' is not a string.")
 
-            # Progressive trust checks
-            trust = entry.get("trustManifest")
-            if trust is not None:
-                if not isinstance(trust, dict):
-                    self.add_error(f"[{label}] 'trustManifest' must be a JSON object.")
+            # Progressive trust checks (§4.5, §4.5.1)
+            if "trustManifest" in entry:
+                self.add_warning(
+                    f"[{label}] Found singular 'trustManifest'. The term is 'trustManifests', an array of "
+                    "manifests each carrying 'contributor' (§4.5). ARD entries are open, so this does not "
+                    "invalidate the entry, but a conforming registry reads it as an unrecognized member and "
+                    "does not verify it."
+                )
+            manifests = entry.get("trustManifests")
+            if manifests is not None:
+                if not isinstance(manifests, list):
+                    self.add_error(f"[{label}] 'trustManifests' must be a JSON array of trust manifests.")
                 else:
-                    trust_id = trust.get("identity")
-                    if not trust_id:
-                        self.add_error(f"[{label}] 'trustManifest' is missing required 'identity' field.")
+                    contributors = []
+                    for position, manifest in enumerate(manifests):
+                        if not isinstance(manifest, dict):
+                            self.add_error(f"[{label}] 'trustManifests[{position}]' must be a JSON object.")
+                            continue
+                        contributor = manifest.get("contributor")
+                        if not contributor or not isinstance(contributor, str):
+                            self.add_error(
+                                f"[{label}] 'trustManifests[{position}]' is missing required 'contributor' "
+                                "(§4.5.1). Every manifest attributes its claims to one party."
+                            )
+                            continue
+                        contributors.append(contributor)
+                    # A publisher manifest is the element whose contributor denotes the URN
+                    # <publisher> domain (§4.5.1). An entry whose only manifests are
+                    # third-party MUST NOT be rejected for it, so this is reported, not failed.
+                    if match is not None and contributors:
+                        domain = match.group("publisher")
+                        publisher_manifests = [c for c in contributors if _denotes_domain(c, domain)]
+                        if publisher_manifests:
+                            print_success(
+                                f"[{label}] Publisher manifest found: contributor "
+                                f"'{publisher_manifests[0]}' denotes '{domain}'."
+                            )
+                        else:
+                            self.add_info(
+                                f"[{label}] No publisher manifest: no contributor of "
+                                f"{len(contributors)} denotes the URN publisher domain '{domain}'. "
+                                "Third-party claims stand on their own (§4.5.1); a verifying registry "
+                                "treats them as unverified rather than treating the entry as squatted."
+                            )
 
         # Top-level deprecated property check
         if "collections" in data:
@@ -592,6 +820,23 @@ class ConformanceTester:
 
         return len(self.errors) == 0
 
+    def validate_filter_keys(self, keys):
+        """Validate §5.3.1 filter keys against the ARD Filter Path Profile."""
+        print_header("Validating Filter Keys (§5.3.1)")
+        for key in keys:
+            kind, detail = classify_filter_key(key)
+            if kind == "invalid":
+                self.add_error(f"[{key}] Not a valid filter key: {detail}.")
+            elif kind == "dot-path":
+                self.add_warning(f"[{key}] Dot-path key: {detail}.")
+            elif kind == "outside":
+                self.add_info(f"[{key}] Path key outside the profile: {detail}.")
+            elif kind == "profile":
+                print_success(f"[{key}] Path key in the ARD Filter Path Profile: {detail}.")
+            else:
+                print_success(f"[{key}] {kind.capitalize()} key: {detail}.")
+        return len(self.errors) == 0
+
 def main():
     if len(sys.argv) < 3:
         print(f"{COLOR_BOLD}Agentic Resource Discovery Conformance CLI v0.9.1{COLOR_RESET}")
@@ -599,6 +844,7 @@ def main():
         print("  conformance-test manifest  <local_file_path_or_url>")
         print("  conformance-test publisher <domain>   # resolves /.well-known/ard.json per §5.1")
         print("  conformance-test registry  <registry_base_url> [--header 'Name: value']...")
+        print("  conformance-test filter-key <filter_key>...   # validates a §5.3.1 filter key")
         sys.exit(1)
 
     command = sys.argv[1].lower()
@@ -661,8 +907,10 @@ def main():
             sys.exit(1)
 
         success = tester.validate_registry(target, request_headers=request_headers)
+    elif command == "filter-key":
+        success = tester.validate_filter_keys([target] + args)
     else:
-        print_failure(f"Unknown test suite command '{command}'. Must be 'manifest', 'publisher', or 'registry'.")
+        print_failure(f"Unknown test suite command '{command}'. Must be 'manifest', 'publisher', 'registry', or 'filter-key'.")
         sys.exit(1)
 
     # Summary reporting

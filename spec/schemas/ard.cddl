@@ -31,32 +31,45 @@ ard-entry = {
 }
 
 ; The terms AI Catalog's CatalogEntry does not name. Everything it does name,
-; identifier, displayName, type, url, data, description, tags, version and
-; updatedAt, comes from spec/schemas/ai-catalog.cddl through the unwrap above,
-; so this grammar cannot drift from AI Catalog's. An unwrap admits no duplicate,
-; required or optional, so no member below may also appear in CatalogEntry.
+; identifier, displayName, type, url, data, description, tags, version,
+; updatedAt, publisher and trustManifests, comes from spec/schemas/ai-catalog.cddl
+; through the unwrap above, so this grammar cannot drift from AI Catalog's. An
+; unwrap admits no duplicate, required or optional, so no member below may also
+; appear in CatalogEntry.
+;
+; That is why `publisher` (§4.2) and `trustManifests` (§4.5) are absent here: both
+; are CatalogEntry members, and the unwrap types them with AI Catalog's Publisher
+; and TrustManifest. Two consequences, both of which spec/schemas/ard-entry.schema.json
+; decides the other way and is authoritative for (Appendix D.1):
+;   - AI Catalog's Publisher requires displayName; ARD requires only identifier.
+;   - AI Catalog's TrustManifest is a closed member list, so the `identity` that
+;     ARD's trust-manifest below retains is rejected inside a CatalogEntry
+;     trustManifests element.
 ard-entry-local = (
   ? "@context" ^ => json-ld-context, ; cut, so the wildcard can't take a bad value
   ? "@id" ^ => tstr,
   ? capabilities: [* tstr],
   ? representativeQueries: [* tstr],
-  ? metadata: {* tstr => (tstr / int / float / bool / null)},
-  ? trustManifest: trust-manifest
+  ? metadata: {* tstr => (tstr / int / float / bool / null)}
 )
 
 json-ld-context = tstr / {* tstr => any} / [* any]
 
 ; --- The Zero-Trust / Compliance Envelope ---
-; ARD requires only `identity`. The envelope is framework-defined and open:
-; a registry is expected to verify it per the framework named in trustSchema.
+; One contributor's claims, as ard-entry.schema.json's TrustManifest states them.
+; ARD requires only `contributor`. The envelope is framework-defined and open: a
+; registry is expected to verify each manifest per the framework named in that
+; manifest's trustSchema. An entry's trustManifests elements are typed by AI
+; Catalog's TrustManifest through the unwrap in ard-entry, not by this rule.
 
 trust-manifest = {
-  identity: tstr, ; SPIFFE, DID, or FQDN URI
+  contributor: tstr, ; absolute URI, the party the claims are attributed to
+  ? identity: tstr, ; retained: SPIFFE, DID, or FQDN URI
   ? identityType: tstr, ; hint, e.g. "spiffe" / "did" / "https"
   ? trustSchema: trust-schema,
   ? attestations: [* attestation],
   ? provenance: [* provenance-link],
-  ? signature: tstr,
+  ? signature: (tstr / {* tstr => any}),
   * tstr => any
 }
 
@@ -162,8 +175,8 @@ result-entry = { result-entry-fields }
 ; from AI Catalog's, and a result carries what a catalog entry requires:
 ; `identifier`, `type` and exactly one of `url` or `data`. CatalogEntry's own
 ; trailing wildcard keeps a result open, so ARD terms it does not name
-; (`capabilities`, `representativeQueries`, `metadata`, `trustManifest`) are
-; admitted here unconstrained; `ard-entry` types them (§4.2).
+; (`capabilities`, `representativeQueries`, `metadata`) are admitted here
+; unconstrained; `ard-entry` types them (§4.2).
 result-entry-fields = ( ~CatalogEntry )
 
 registry-referral = {

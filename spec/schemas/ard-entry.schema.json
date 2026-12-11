@@ -78,8 +78,13 @@
             "type": ["string", "number", "boolean", "null"]
           }
         },
-        "trustManifest": {
-          "$ref": "#/$defs/TrustManifest"
+        "publisher": {
+          "$ref": "#/$defs/Publisher"
+        },
+        "trustManifests": {
+          "type": "array",
+          "description": "Trust manifests for this entry, each attributed to one contributor (§4.5). Array order carries no trust or precedence; a consumer evaluates each element independently. An absent member and an empty array are equivalent.",
+          "items": { "$ref": "#/$defs/TrustManifest" }
         }
       },
       "additionalProperties": true,
@@ -112,14 +117,35 @@
       },
       "additionalProperties": true
     },
+    "Publisher": {
+      "type": "object",
+      "description": "AI Catalog Publisher object identifying the entity responsible for the artifact. ARD requires only `identifier`; `displayName` is optional on ARD's side. The `publisher` filter key (§5.3.1) is derived from the URN publisher segment and does not match this term.",
+      "required": ["identifier"],
+      "properties": {
+        "identifier": {
+          "type": "string",
+          "description": "Verifiable identifier for the publisher organization."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Human-readable name of the publishing organization."
+        }
+      },
+      "additionalProperties": true
+    },
     "TrustManifest": {
       "type": "object",
-      "description": "Identity, compliance, and provenance envelope. ARD requires only `identity` (for publisher-authority binding) and does not constrain the internal schema; validation is intentionally permissive (additionalProperties: true) so a trust manifest defined by any framework is structurally valid, including members ARD does not enumerate such as trustSchema. This does not mean consumers ignore it: a federated registry is expected to inspect the manifest and verify it per the framework named in trustSchema (attestations, provenance, signature). Signing and verification procedures are defined by that framework, not by ARD.",
-      "required": ["identity"],
+      "description": "One contributor's trust metadata about the entry's artifact: identity, compliance, and provenance. ARD requires only `contributor` (for the contributor-authority binding of §4.5.1) and does not constrain the internal schema; validation is intentionally permissive (additionalProperties: true) so a trust manifest defined by any framework is structurally valid, including members ARD does not enumerate such as trustSchema. This does not mean consumers ignore it: a federated registry is expected to inspect each manifest and verify it per the framework named in trustSchema (attestations, provenance, signature). Signing and verification procedures are defined by that framework, not by ARD.",
+      "required": ["contributor"],
       "properties": {
+        "contributor": {
+          "type": "string",
+          "format": "uri",
+          "description": "Absolute URI identifying the contributor asserting this manifest's references or claims. A publisher manifest's contributor denotes the <publisher> segment of the entry's identifier; a signed manifest's signature.signer MUST equal it (§4.5.1)."
+        },
         "identity": {
           "type": "string",
-          "description": "Globally unique cryptographic workload identifier (SPIFFE ID, DID, or HTTPS FQDN URI). Its trust domain MUST align with the <publisher> segment of the entry's identifier."
+          "description": "Optional cryptographic workload identifier (SPIFFE ID, DID, or HTTPS FQDN URI). Retained for manifests published before `contributor` existed; ARD reads `contributor` for the binding of §4.5.1."
         },
         "identityType": {
           "type": "string",
@@ -166,8 +192,9 @@
           }
         },
         "signature": {
-          "type": "string",
-          "description": "Detached signature over the trust manifest content, per the framework named in trustSchema."
+          "type": ["string", "object"],
+          "description": "Detached signature over the trust manifest content, per the framework named in trustSchema. Its shape is framework-defined; AI Catalog's object form carries a `signer` that MUST equal this manifest's `contributor` (§4.5.1).",
+          "additionalProperties": true
         }
       },
       "additionalProperties": true

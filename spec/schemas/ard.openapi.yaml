@@ -144,9 +144,14 @@ components:
         filter:
           type: object
           description: |
-            Structured constraints. Term keys are IRI-resolved through the query's effective
-            context (base context + query @context); dot-paths into opaque members
-            (trustManifest.*, metadata.*, data.*) are literal JSON paths.
+            Structured constraints. A key is a term name, IRI-resolved through the query's
+            effective context (base context + query @context); the derived key `publisher`,
+            computed from the URN publisher segment; or a path key, a JSONPath query (RFC 9535)
+            beginning with `$` and evaluated against the entry, where the constraint matches
+            when any node of the resulting nodelist equals any of its values. A registry MUST
+            support the ARD Filter Path Profile (the root identifier, child segments, and the
+            name and wildcard selectors) and MAY reject a path key outside it with a 400. The
+            dot-path form (trustManifests.attestations.type) is deprecated.
             Values are arrays or scalar values.
           additionalProperties:
             oneOf:
@@ -156,7 +161,7 @@ components:
                   type: string
           example:
             type: ["application/mcp-server-card+json"]
-            "trustManifest.attestations.type": ["SOC2-Type2"]
+            "$.trustManifests[*].attestations[*].type": ["SOC2-Type2"]
       additionalProperties: false
 
     SearchQueryModel:

@@ -39,15 +39,23 @@ MEMBER = re.compile(r'^(\?\s*)?"?([@\w]+)"?\s*(?:\^\s*)?(?::|=>)\s*(.*?),?$')
 #    Schema and the conformance tool, in test_urn_identifiers.py.
 # E2 displayName: ArdEntry.required lists displayName; CatalogEntry has it optional.
 #    Relaxing ARD's MUST is its own open proposal.
-# E3 publisher, digest, trustManifests, extensions: named by CatalogEntry and so
-#    reachable through the unwrap, not enumerated by ard-entry.schema.json.
-#    EntryFields sets additionalProperties: true, so the JSON Schema admits them as
-#    unconstrained extras; the two files differ in what they describe, not in what
-#    they accept.
+# E3 digest, extensions: named by CatalogEntry and so reachable through the unwrap,
+#    not enumerated by ard-entry.schema.json. EntryFields sets
+#    additionalProperties: true, so the JSON Schema admits them as unconstrained
+#    extras; the two files differ in what they describe, not in what they accept.
+#    `publisher` and `trustManifests` left this list when ARD took them as entry
+#    terms of its own (§4.2, §4.5): the JSON Schema enumerates both, and the unwrap
+#    still types them, so ard.cddl names neither beside ~CatalogEntry. The two files
+#    describe them differently and the JSON Schema is authoritative (Appendix D.1):
+#    ARD's Publisher requires only `identifier` where AI Catalog's also requires
+#    `displayName`, and ARD's TrustManifest is open where AI Catalog's is a closed
+#    member list, which is what rejects ARD's retained `identity` inside an entry's
+#    trustManifests element. Neither difference is comparable here, because this
+#    module compares entry members and not the shapes beneath them.
 ENTRY_EXCEPTIONS = {
     "identifier_type": ("E1", "text"),
     "display_name_required": ("E2", {"schema": True, "cddl": False}),
-    "catalog_only_members": ("E3", ["digest", "extensions", "publisher", "trustManifests"]),
+    "catalog_only_members": ("E3", ["digest", "extensions"]),
 }
 
 
