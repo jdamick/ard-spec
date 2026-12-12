@@ -47,7 +47,7 @@ Validates a local file or a remote live HTTP URL pointing to an ARD manifest.
 ```
 
 ### B. Publisher Resolution Mode
-Resolves a domain the way a conformant consumer does (§5.1), then validates whatever it finds. A consumer **MUST** fetch `/.well-known/ard.json`; consulting the predecessor `/.well-known/ai-catalog.json` is permitted but **not required**, so a publisher reachable only there is flagged as possibly undiscoverable.
+Resolves a domain the way a conformant consumer does (§5.1), then validates whatever it finds. A consumer **MUST** fetch `/.well-known/ard.json`, and **MUST** fetch `/.well-known/ai-catalog.json` when the first returns no document; the two are equivalent entry sources, so a publisher reachable at either one resolves.
 
 ```bash
 ./bin/conformance-test publisher example.com
@@ -100,8 +100,8 @@ When checking an ARD manifest (`ard.json`), the tool executes the following vali
 ### 2. Publisher Resolution Mode
 Given a domain, the tool performs the §5.1 resolution a conformant consumer performs:
 
-* Fetches `/.well-known/ard.json` — the path a consumer **MUST** try.
-* On failure, falls back to `/.well-known/ai-catalog.json` and **warns**: consulting that path is optional for consumers, so a publisher reachable only there may not be discovered.
+* Fetches `/.well-known/ard.json` — the first path a consumer **MUST** try.
+* On failure, falls back to `/.well-known/ai-catalog.json`, the equivalent name a consumer **MUST** try next, and reports **informationally** that the publisher is reachable only there: a consumer written against ARD v0.91, where consulting that path was optional, does not fetch it.
 * Fails only if neither path yields a manifest.
 * Validates whatever it resolves using Manifest Validation Mode above.
 

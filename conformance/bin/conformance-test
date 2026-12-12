@@ -652,9 +652,12 @@ class ConformanceTester:
     def resolve_publisher(self, target):
         """Resolve a publisher's entries the way a conformant consumer does (§5.1).
 
-        A consumer MUST fetch /.well-known/ard.json. Consulting the predecessor
-        /.well-known/ai-catalog.json is permitted (MAY) but not required, so a
-        publisher reachable only there is flagged: it may not be discovered.
+        A consumer MUST fetch /.well-known/ard.json, and MUST fetch
+        /.well-known/ai-catalog.json when the first returns no document. The two
+        are equivalent entry sources, so a publisher reachable at either one is
+        resolved; a publisher reachable only at ai-catalog.json is reported
+        informationally, for the consumers written against ARD v0.91, where
+        consulting that path was optional.
         """
         origin = target.rstrip('/')
         if not origin.startswith(("http://", "https://")):
@@ -674,20 +677,23 @@ class ConformanceTester:
 
         content, ard_url, ard_err = fetch("ard.json")
         if content is not None:
-            print_success(f"Found {ard_url} — the path consumers are required to fetch.")
+            print_success(f"Found {ard_url} — the first path consumers fetch.")
             return content, ard_url
 
         print_warning(f"No manifest at {ard_url} ({ard_err}).")
-        legacy, legacy_url, legacy_err = fetch("ai-catalog.json")
-        if legacy is not None:
-            self.add_warning(
-                f"Reachable only at {legacy_url}. This is the predecessor path; consulting it is optional "
-                f"for consumers (§5.1), so this publisher may not be discovered. Serve the manifest at "
-                f"/.well-known/ard.json — a copy, symlink, or 301 is sufficient.")
-            return legacy, legacy_url
+        catalog, catalog_url, catalog_err = fetch("ai-catalog.json")
+        if catalog is not None:
+            print_success(f"Found {catalog_url} — an equivalent entry source (§5.1).")
+            self.add_info(
+                f"Reachable only at {catalog_url}. A conformant consumer fetches this path (§5.1), and a "
+                f"consumer written against ARD v0.91, where consulting it was optional, does not. Serving "
+                f"/.well-known/ard.json as well costs a copy, a symlink, or a 301.")
+            return catalog, catalog_url
 
         self.add_error(
-            f"No manifest found at /.well-known/ard.json ({ard_err}) or /.well-known/ai-catalog.json ({legacy_err}).")
+            f"No manifest found at /.well-known/ard.json ({ard_err}) or /.well-known/ai-catalog.json ({catalog_err}). "
+            f"Both are paths a consumer fetches (§5.1); a publisher that serves neither is discoverable only through "
+            f"a link relation, in-page markup, an Agentmap directive, or DNS.")
         return None, None
 
     def validate_registry(self, registry_base_url, request_headers=None):
@@ -869,7 +875,7 @@ def main():
         print(f"{COLOR_BOLD}Agentic Resource Discovery Conformance CLI v0.9.1{COLOR_RESET}")
         print("Usage:")
         print("  conformance-test manifest  <local_file_path_or_url>")
-        print("  conformance-test publisher <domain>   # resolves /.well-known/ard.json per §5.1")
+        print("  conformance-test publisher <domain>   # resolves ard.json, then ai-catalog.json, per §5.1")
         print("  conformance-test registry  <registry_base_url> [--header 'Name: value']...")
         print("  conformance-test filter-key <filter_key>...   # validates a §5.3.1 filter key")
         sys.exit(1)
